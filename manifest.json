@@ -1,0 +1,9 @@
+{
+  "id": "rex-vault-workbench",
+  "name": "Rex Vault Workbench",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Vault-scoped Rex sessions, a command console, and an approval-gated local agent bridge.",
+  "author": "Community prototype",
+  "isDesktopOnly": true
+}

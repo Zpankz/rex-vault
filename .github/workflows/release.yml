@@ -1,0 +1,32 @@
+name: Publish BRAT prerelease
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-0.1.0
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm run check
+      - run: python3 -m py_compile agent_mcp.py
+      - name: Check release contract
+        run: |
+          node -e 'const fs=require("fs"),m=require("./manifest.json"); if(m.version!=="0.1.0"||m.isDesktopOnly!==true)process.exit(1); for(const f of ["main.js","manifest.json","styles.css"])if(!fs.statSync(f).size)process.exit(1)'
+      - name: Publish versioned assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view 0.1.0 >/dev/null 2>&1; then exit 0; fi
+          gh release create 0.1.0 main.js manifest.json styles.css --target "$GITHUB_SHA" --prerelease --title "0.1.0 — Desktop prototype" --notes "Experimental desktop-only snapshot console. Not live-tested in Obsidian or against Rex. Mobile support is not implemented. Use a disposable vault and session."

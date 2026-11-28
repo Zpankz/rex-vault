@@ -1,0 +1,15 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const host={Plugin:class{},ItemView:class{},PluginSettingTab:class{},Modal:class{},Notice:class{},FileSystemAdapter:class{}};
+const source=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8').replace('module.exports=Workbench;','module.exports={Workbench,Rex,rows,recordId,safeId,authorize,startBridge};');
+const sandbox={module:{exports:{}},require:n=>n==='obsidian'?host:require(n),process,Buffer,setTimeout,clearTimeout,console};vm.runInNewContext(source,sandbox);const {Workbench,Rex,rows,safeId,authorize,startBridge}=sandbox.module.exports;
+function controller(approved=true){const w=new Workbench();w.alive=true;w.commandLocks=new Set();w.config={sessions:['s1'],endpoint:'unix:///test',binary:'rex'};w.rex={config:{...w.config},call:async()=>({})};w.target=async()=>{};w.approve=async()=>approved;w.audit=()=>{};return w;}
+test('unknown JSON schema fails closed',()=>assert.throws(()=>rows({data:[]},'sessions')));
+test('foreign session denied',()=>assert.throws(()=>authorize('other',['s1'])));
+test('flag-like IDs denied',()=>assert.throws(()=>safeId('--all')));
+test('denied approval never writes',async()=>{const w=controller(false);let n=0;w.rex.call=async()=>n++;await assert.rejects(w.command('s1','b1','echo hi'));assert.equal(n,0);});
+test('approved payload written exactly once',async()=>{const w=controller();const calls=[];w.rex.call=async(a,o)=>calls.push({a,o});await w.command('s1','b1','echo hello');assert.equal(calls.length,1);assert.equal(calls[0].o.input,JSON.stringify({data:'echo hello\n'}));});
+test('disconnected command never writes',async()=>{const w=controller();let n=0;w.rex.call=async()=>n++;await assert.rejects(w.command('s1','b1','echo hi',()=>true));assert.equal(n,0);});
+test('write failures are not replayed',async()=>{const w=controller();let n=0;w.rex.call=async()=>{n++;throw Error('uncertain');};await assert.rejects(w.command('s1','b1','echo hi'));assert.equal(n,1);});
+test('completed HTTP body is not mistaken for disconnect',async()=>{const w=controller();let n=0;w.rex.call=async()=>n++;const b=await startBridge({token:'secret',dispatch:(m,p,c)=>w.command('s1','b1','echo hi',c)});try{const response=await fetch(`http://127.0.0.1:${b.port}/rpc`,{method:'POST',headers:{Authorization:'Bearer secret','Content-Type':'application/json'},body:JSON.stringify({method:'command'})});const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(n,1);}finally{b.close();}});
+test('bridge rejects missing credentials and browser origins',async()=>{const b=await startBridge({token:'secret',dispatch:async()=>({})});try{const url=`http://127.0.0.1:${b.port}/rpc`;let r=await fetch(url,{method:'POST',body:'{}'});assert.equal(r.status,403);r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer secret','Content-Type':'application/json',Origin:'https://evil.invalid'},body:'{}'});assert.equal(r.status,403);}finally{b.close();}});
